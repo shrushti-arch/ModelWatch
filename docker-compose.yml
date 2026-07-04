@@ -1,0 +1,62 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: modelwatch
+      POSTGRES_PASSWORD: modelwatch
+      POSTGRES_DB: modelwatch
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U modelwatch"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    environment:
+      DATABASE_URL: postgresql+psycopg2://modelwatch:modelwatch@db:5432/modelwatch
+      ENVIRONMENT: production
+      LOG_LEVEL: INFO
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.dashboard
+    environment:
+      DATABASE_URL: postgresql+psycopg2://modelwatch:modelwatch@db:5432/modelwatch
+      ENVIRONMENT: production
+    ports:
+      - "8501:8501"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  drift-job:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    environment:
+      DATABASE_URL: postgresql+psycopg2://modelwatch:modelwatch@db:5432/modelwatch
+      ENVIRONMENT: production
+    depends_on:
+      db:
+        condition: service_healthy
+    # Runs the drift check every 60s. A k8s CronJob would replace this loop
+    # in a real deployment; docker-compose has no native scheduler.
+    entrypoint: ["sh", "-c", "while true; do python -m modelwatch.jobs.drift_check; sleep 60; done"]
+
+volumes:
+  pgdata:
